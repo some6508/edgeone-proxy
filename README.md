@@ -1,111 +1,48 @@
-# EdgeOne Pages 全功能反向代理
+# EdgeOne 反向代理（精简版 · 断点续传）
 
-这是一个基于腾讯云 EdgeOne Pages 部署的通用反向代理项目。它源于对 [Cloudflare-Workers-Proxy](https://github.com/ymyuuu/Cloudflare-Workers-Proxy) 项目的改造，使其能够完美运行在腾讯云的边缘网络上。
+## 路由
 
-本项目允许您轻松部署一个无需服务器、自动扩缩容、全球加速的反向代理服务。您可以通过访问首页输入目标网址，或通过 `域名/proxy?url=目标网址` 的格式进行代理。
+三种写法都支持，且**全部支持 Range 断点续传**：
 
-## ✨ 功能特性
+| 写法 | 示例 |
+|---|---|
+| 路径式 | `https://域名/https://example.com/file.zip` |
+| 查询式（兼容原项目） | `https://域名/proxy?url=https%3A%2F%2Fexample.com%2Ffile.zip` |
+| 根路径查询式 | `https://域名/?url=https%3A%2F%2Fexample.com%2Ffile.zip` |
 
-- **现代化界面**：采用 Tailwind CSS 构建，拥有美观、响应式的设计，并支持深色模式。
-- **稳定架构**：采用业界标准的“静态首页+API子路径”模式，并通过查询参数传递目标网址，确保了最大的稳定性和兼容性。
-- **通用反向代理**：能够代理访问互联网上几乎任何网站。
-- **无服务器化部署**：基于 EdgeOne Pages 边缘函数，无需购买和管理服务器。
-- **边缘节点加速**：所有请求均由离用户最近的腾讯云边缘节点处理，延迟更低。
+`OPTIONS` 预检直接返回 204 + CORS 头，不转发给上游。
 
-## 🚀 工作原理
+## 断点续传实现要点
 
-本项目采用 EdgeOne Pages 最稳定、最标准的“静态+函数”模式：
+1. **请求头原样转发**：`Range` / `If-Range` / `If-None-Match` 直接透传给上游。
+   **UA 优先用客户端的**：只有客户端没带、或带的是运行时内置标识（`EdgeOne` / `undici` / `node` /
+   `cloudflare` / `curl` 等）时才回退到默认浏览器 UA，避免被上游判成爬虫。
+2. **响应头全量透传**：`Content-Range`、`Accept-Ranges`、`Content-Length`、`ETag`、`Last-Modified` 保留。
+3. **流式返回**：`upstream.body` 直接作为响应体，不 buffer、不重编码，大文件内存恒定。
+4. **HEAD 单独处理**：返回头不带 body，下载器可先探测文件大小与是否支持续传。
+5. **不伪造 206**：上游返回 200 就如实返回 200，下载器自行降级。
+6. **`accept-encoding: identity`**：禁止上游压缩，保证 `Content-Length` 与实体长度一致。
+7. **路径式保留目标查询串**：`/https://a.com/x?a=1` 会把 `?a=1` 一并带给上游。
 
-1.  **`static/index.html`**
-    - **职责**：作为静态资源，提供现代化、美观的前端首页。
-    - **行为**：当您访问根域名 (`/`) 时，EdgeOne Pages 会优先提供此文件，确保首页的快速加载和显示。
+## 已移除的功能
 
-2.  **`functions/proxy.js`**
-    - **职责**：处理所有对 `/proxy` 路径的请求。
-    - **行为**：此函数是代理逻辑的核心。它会从 URL 的查询参数中获取 `url` 的值作为目标地址，发起请求，处理响应，并将最终结果返回给用户。
+- base64 / unbase64 编解码路由
+- 内联 39KB 的 js-yaml 打包代码
+- 订阅转换 `SubscriptionConverter`（vmess / vless / trojan / ss / ssr / hysteria2 / tuic / wireguard / anytls）
+- `translate.mill.ip-ddns.com` → Google Translate 硬编码域名劫持
+- `functions/index.js` 里重复的首页 HTML（首页统一交给 `static/index.html`）
+- `functions/aews.js`、`functions/proxy.js`、`cloud-functions/sub.js`
+- 遗留注释、调试代码
 
-这种架构利用了平台最明确的路由规则和最标准的参数传递方式，确保了系统的稳定性和高性能。
+## 部署
 
-## 部署指南 (通过 EdgeOne 网页控制台)
+EdgeOne Pages → 关联 Git 仓库 → 构建框架 `其他` → 构建命令留空 → **输出目录 `static`** → 保存并部署。
 
-您无需在本地安装任何工具。只需一个 GitHub 账号和腾讯云账号即可完成所有操作。
+## 本地测试
 
-### 前提条件
-
-1.  拥有一个 [GitHub](https://github.com/) 账号。
-2.  拥有一个已开通 [腾讯云 EdgeOne 服务](https://cloud.tencent.com/product/edgeone) 的腾讯云账号。
-
-### 部署步骤
-
-1.  **Fork 本项目**
-    点击本仓库右上角的 **Fork** 按钮，将此项目复刻到您自己的 GitHub 账户下。
-
-2.  **登录 EdgeOne 控制台**
-    访问 [腾讯云 EdgeOne 控制台](https://console.cloud.tencent.com/edgeone)。
-
-3.  **新建 Pages 站点**
-    - 在左侧菜单中，选择 **站点服务** > **Pages**。
-    - 点击 **新建站点** 按钮。
-
-4.  **关联 GitHub 仓库**
-    - 在部署方式中，选择 **关联 Git 仓库进行部署**。
-    - 点击 **授权 Pages**，在弹出的窗口中授权腾讯云访问您的 GitHub 仓库。
-    - 授权成功后，选择您刚刚 Fork 的仓库（`edgeone-proxy`）。
-
-5.  **配置构建选项 (最终正确配置)**
-    这是最关键的一步，请严格按照以下配置填写：
-    - **项目名称**：自定义，例如 `my-proxy`。
-    - **生产分支**：选择 `main` 或者您仓库的默认分支。
-    - **构建框架预设**：选择 **`其他`**。
-    - **构建命令**：**`留空`**。
-    - **根目录**：保持默认的 **`./`** 即可。
-    - **输出目录**：**`static`** (非常重要！这会告诉平台去 `static` 目录中寻找首页)。
-    - **环境变量**：无需填写。
-
-6.  **保存并部署**
-    - 点击 **保存并部署**。
-    - EdgeOne Pages 会开始拉取您的代码并进行部署。这个过程通常在 1 分钟内完成。
-
-7.  **访问您的代理**
-    - 部署成功后，平台会自动生成一个 `.edgeonepage.com` 的免费域名。
-    - 点击该域名，即可访问您的反向代理服务！
-
-## 🔧 使用方法
-
-部署成功后，您可以通过以下两种方式使用：
-
-1.  **通过首页访问**
-    - 直接访问您的域名，例如 `https://my-proxy-xxxx.edgeonepage.com`。
-    - 在输入框中填入您想代理的目标网址（如 `https://www.google.com`），点击 **开始代理**。
-
-2.  **通过 URL 直接访问**
-    - 在您的域名后拼接上 `/proxy?url=` 和要代理的 URL。
-    - 格式：`https://<您的域名>/proxy?url=<目标URL>`
-    - 示例：`https://my-proxy-xxxx.edgeonepage.com/proxy?url=https://www.typescriptlang.org/`
-
-## ⚠️ 免责声明
-
-- 本项目仅供学习和研究使用，作者不对任何因使用本项目而导致的任何问题负责，包括但不限于数据丢失、服务中断、法律纠纷等。
-- 使用者需了解，本项目可能被用于访问受限内容或进行未经授权的活动。作者强烈反对任何不当使用行为，并鼓励使用者在合法合规的前提下使用。
-- 请确保您拥有对所代理的目标地址的合法访问权限。
-- 任何使用者在使用本项目时，需自行承担全部风险。作者和腾讯云不对任何滥用、不当使用或由此导致的任何损害承担责任。
-
-## 📁 项目结构
-
-```
-.
-├── functions/
-│   └── proxy.js      # 处理 /proxy 请求
-├── static/
-│   └── index.html    # 静态首页
-├── LICENSE           # MIT 许可证文件
-└── README.md         # 本说明文件
+```bash
+node test-local.mjs
 ```
 
-## 📄 许可证
-
-本项目采用 [MIT License](./LICENSE)。
-
-## 🙏 致谢
-
-- 本项目基于 [Cloudflare-Workers-Proxy](https://github.com/ymyuuu/Cloudflare-Workers-Proxy) 的优秀设计。
+覆盖：全量 200、单段 Range 206、尾段 Range、HEAD、Content-Range 正确性、三种路由写法、
+目标查询串保留、客户端 UA 透传与运行时 UA 回退、非法协议拦截、OPTIONS 预检。

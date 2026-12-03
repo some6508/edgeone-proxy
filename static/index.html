@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EdgeOne 反代 · 断点续传</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7fb; --fg:#1b1f27; --card:#fff; --line:#e3e6ee; --accent:#4f46e5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1218; --fg:#e6e9f0; --card:#171b23; --line:#262c38; --accent:#818cf8; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
+         font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+         display:flex; align-items:center; justify-content:center; padding:24px; }
+  .wrap { width:100%; max-width:620px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:26px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  .sub { margin:0 0 20px; opacity:.65; font-size:13px; }
+  label { display:block; font-size:12px; opacity:.7; margin:14px 0 6px; }
+  input, select { width:100%; padding:11px 13px; font-size:15px; border-radius:9px;
+                  border:1px solid var(--line); background:transparent; color:inherit; outline:none; }
+  input:focus, select:focus { border-color:var(--accent); }
+  .row { display:flex; gap:10px; }
+  .row > * { flex:1; }
+  button { width:100%; margin-top:18px; padding:12px; font-size:15px; font-weight:600;
+           border:0; border-radius:9px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:active { transform:translateY(1px); }
+  .out { margin-top:16px; font-size:13px; word-break:break-all; }
+  .out code { display:block; padding:10px 12px; border-radius:8px; background:rgba(127,127,127,.12);
+              font-family:ui-monospace,SFMono-Regular,Menlo,monospace; user-select:all; }
+  .tips { margin:22px 0 0; padding:14px 16px; border-radius:10px; background:rgba(127,127,127,.09); font-size:13px; }
+  .tips b { color:var(--accent); }
+  .tips ul { margin:8px 0 0; padding-left:18px; }
+  .tips li { margin:3px 0; opacity:.85; }
+  footer { margin-top:18px; text-align:center; font-size:12px; opacity:.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>EdgeOne 反向代理</h1>
+    <p class="sub">流式透传 · 支持 Range 断点续传 · 保留 206 分片</p>
+
+    <form id="f">
+      <label for="target">目标地址</label>
+      <input id="target" type="text" placeholder="https://example.com/file.zip" required autocomplete="off">
+
+      <div class="row">
+        <div>
+          <label for="fmt">链接格式</label>
+          <select id="fmt">
+            <option value="path">路径式 /&lt;URL&gt;</option>
+            <option value="query">查询式 /proxy?url=</option>
+          </select>
+        </div>
+        <div>
+          <label for="go">操作</label>
+          <select id="go">
+            <option value="open">新窗口打开</option>
+            <option value="copy">复制代理链接</option>
+          </select>
+        </div>
+      </div>
+
+      <button type="submit">生成代理链接</button>
+    </form>
+
+    <div class="out" id="out" hidden><code id="link"></code></div>
+
+    <div class="tips">
+      <b>断点续传说明</b>
+      <ul>
+        <li>直通模式下 <code>Range</code> 头会原样转发，上游支持时返回 <code>206 Partial Content</code>。</li>
+        <li><code>Content-Range</code> / <code>Accept-Ranges</code> / <code>ETag</code> / <code>Last-Modified</code> 全量透传。</li>
+        <li>下载器（IDM / aria2 / 浏览器）可直接对代理链接分段下载。</li>
+        <li>兼容原项目写法：<code>/proxy?url=目标地址</code> 与 <code>/?url=目标地址</code>。</li>
+      </ul>
+    </div>
+  </div>
+  <footer>Powered by EdgeOne Pages</footer>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById('f');
+  var target = document.getElementById('target');
+  var fmt = document.getElementById('fmt');
+  var go = document.getElementById('go');
+  var out = document.getElementById('out');
+  var link = document.getElementById('link');
+
+  function normalize(v) {
+    v = v.trim();
+    if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+    return v;
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var url = normalize(target.value);
+    if (!url) return;
+    var full = fmt.value === 'query'
+      ? location.origin + '/proxy?url=' + encodeURIComponent(url)
+      : location.origin + '/' + url;
+    link.textContent = full;
+    out.hidden = false;
+    if (go.value === 'open') {
+      window.open(full, '_blank', 'noopener');
+    } else {
+      navigator.clipboard && navigator.clipboard.writeText(full);
+    }
+  });
+})();
+</script>
+</body>
+</html>
